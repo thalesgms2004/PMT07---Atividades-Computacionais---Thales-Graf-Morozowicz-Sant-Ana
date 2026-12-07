@@ -1,0 +1,234 @@
+#Atividade Computacional #2 - Thales Graf Morozowicz Sant'Ana
+#Data de Entrega: 07/12/2026
+
+#Placa de comprimento L, largura h e espessura t e condutividade térmica k
+#Condução 2D de calor em regime permanente
+#x=0 => q"=qx0; x=L => parede isolada
+#y=0 => parede isolada; y=h => T=Tyh
+#Calcular o campo de temperaturas xy na placa
+
+import numpy as np
+import matplotlib.pyplot as plt
+
+#First parameters:
+L = 1.0 #[m]
+h = 0.5 #[m]
+t = 0.02 #[m]
+k = 1200 #[W/(m*K)]
+"""
+programa principal
+"""
+grids = [(10, 5), (20, 10), (40, 20)]
+#Loop for different grid sizes:
+for g in range(len(grids)):
+    """
+    subrotina para a geração de malha
+    """
+    #Grids:
+    Nx = grids[g][0] #[-]
+    Ny = grids[g][1] #[-]
+    dx = L/Nx #[m]
+    dy = h/Ny #[m]
+
+    #For plotting the graph:
+    x_nodes = np.zeros(Nx)
+    x_nodes[0] = dx/2
+    for i in range(Nx-1):
+        x_nodes[i+1] = x_nodes[i]+dx
+    x_axis = np.zeros(Nx+2)
+    x_axis[0] = 0.0
+    x_axis[Nx+1] = L
+    for i in range(Nx):
+        x_axis[i+1] = x_nodes[i]
+    y_nodes = np.zeros(Ny)
+    y_nodes[0] = dy/2
+    for i in range(Ny-1):
+        y_nodes[i+1] = y_nodes[i] + dy
+    y_axis = np.zeros(Ny+2)
+    y_axis[0] = 0.0
+    y_axis[Ny+1] = h
+    for i in range(Ny):
+        y_axis[i+1] = y_nodes[i]
+
+    """
+    subrotina para os coeficientes internos
+    """
+    #Coefficients:
+    aw_ = k*dy*t/dx
+    ae_ = k*dy*t/dx
+    as_ = k*dy*t/dy
+    an_ = k*dy*t/dy
+    Aw = np.full((Ny, Nx), aw_)
+    Ae = np.full((Ny, Nx), ae_)
+    As = np.full((Ny, Nx), as_)
+    An = np.full((Ny, Nx), an_)
+
+    """
+    subrotina para os coeficientes de contorno
+    """
+    #Boundary conditions:
+    #x=0 => q"=qx0
+    qx0 = 500000 #[W/(m^2)]
+    Sca_x0 = qx0*dy*t
+    Spa_x0 = 0
+    Aw[:,0] = 0.0
+    #x=L => q=0
+    Sca_xL = 0
+    Spa_xL = 0
+    Ae[:, Nx-1] = 0.0
+    #y=0 => q=0
+    Sca_y0 = 0
+    Spa_y0 = 0
+    As[0, :] = 0.0
+    #y=h => T=Tyh
+    Tyh = 100.0 #[ºC]
+    Sca_yh = 2*an_*Tyh
+    Spa_yh = -2*an_
+    An[Ny-1, :] = 0.0
+
+    #Adittional terms:
+    Sc = np.zeros((Ny, Nx))
+    Sc[:,0] = Sca_x0
+    Sc[:,Nx-1] = Sca_xL
+    Sc[0,:] = Sc[Ny-1,:]+Sca_y0
+    Sc[Ny-1,:] = Sc[0,:]+Sca_yh
+    Sp = np.zeros((Ny, Nx))
+    Sp[:,0] = Spa_x0
+    Sp[:,Nx-1] = Spa_xL
+    Sp[0,:] = Sp[Ny-1,:]+Spa_y0
+    Sp[Ny-1,:] = Sp[0,:]+Spa_yh
+    """
+    subrotina para as condições de contorno
+    """
+    T = np.full((Ny, Nx),Tyh)
+    T[:,0] = T[:,0]+qx0*dx/k
+    """
+    subrotina para os coeficientes aP
+    """
+    #Coefficients:
+    Ap = Aw + Ae + As + An - Sp
+
+    #Loop for iterations
+    max_error = 1e-6
+    max_iterations = 5000
+    error = 1
+    iteration = 0
+    while error > max_error and iteration < max_iterations:
+        T_0 = T.copy()
+        """
+        subrotina para a varredura horizontal 
+        """
+        for j in range(Ny):
+            Ai = Ap[j, :]
+            Bi = Ae[j, :]
+            Ci = Aw[j, :]
+            Di = np.zeros(Nx)
+            
+            for i in range(Nx):
+                if j > 0:
+                    Ts = T[j-1, i]
+                else:
+                    Ts = 0.0
+                if j < Ny-1:
+                    Tn = T[j+1, i] 
+                else:
+                    Tn = 0.0
+                Di[i] = As[j, i]*Ts + An[j, i]*Tn + Sc[j, i]
+                
+            #TDMA:
+            P = np.zeros(Nx)
+            Q = np.zeros(Nx)
+            P[0] = Bi[0] / Ai[0]
+            Q[0] = Di[0] / Ai[0]
+            
+            for i in range(Nx-1):
+                P[i+1] = Bi[i+1] / (Ai[i+1] - Ci[i+1]*P[i])
+                Q[i+1] = (Di[i+1] + Ci[i+1]*Q[i]) / (Ai[i+1] - Ci[i+1]*P[i])
+                
+            T[j, Nx-1] = Q[Nx-1]
+            for i in range(Nx-1):
+                T[j, Nx-2-i] = P[Nx-2-i]*T[j, Nx-1-i] + Q[Nx-2-i]
+
+        """
+        subrotina para a varredura vertical 
+        """
+        for i in range(Nx):
+            Ai = Ap[:, i]
+            Bi = An[:, i]
+            Ci = As[:, i]
+            Di = np.zeros(Ny)
+            
+            for j in range(Ny):
+                if i > 0:
+                    Tw = T[j, i-1]
+                else:
+                    Tw = 0.0
+                if i < Nx-1:
+                    Te = T[j, i+1]
+                else:
+                    Te = 0.0
+                Di[j] = Aw[j, i]*Tw + Ae[j, i]*Te + Sc[j, i]
+                
+            #TDMA:
+            P = np.zeros(Ny)
+            Q = np.zeros(Ny)
+            P[0] = Bi[0] / Ai[0]
+            Q[0] = Di[0] / Ai[0]
+            
+            for j in range(Ny-1):
+                P[j+1] = Bi[j+1] / (Ai[j+1] - Ci[j+1]*P[j])
+                Q[j+1] = (Di[j+1] + Ci[j+1]*Q[j]) / (Ai[j+1] - Ci[j+1]*P[j])
+                
+            T[Ny-1, i] = Q[Ny-1]
+            for j in range(Ny-1):
+                T[Ny-2-j, i] = P[Ny-2-j]*T[Ny-1-j, i] + Q[Ny-2-j]
+
+        error = np.max(np.abs(T - T_0))
+        iteration = iteration+1
+
+    """
+    subrotina para as condições de contorno
+    """
+    T_plot = np.zeros((Ny+2, Nx+2))
+    T_plot[1:Ny+1, 1:Nx+1] = T[:, :]
+    T_plot[Ny+1, :] = Tyh #y=H
+    T_plot[0, 1:Nx+1] = T[0, :] #y=0
+    T_plot[1:Ny+1, Nx+1] = T[:, Nx-1] #x=L
+    T_plot[1:Ny+1, 0] = T[:, 0]+qx0*(dx/2.0)/k #x=0
+    T_plot[0, 0] = T_plot[1, 0] #bottom left corner
+    T_plot[0, Nx+1] = T_plot[0, Nx] #bottom right corner
+
+    """
+    subrotina para a impressão de resultados 
+    """
+    print()
+    print(f'For {Nx}x{Ny} grid:')
+    print(f'Iterations needed: {iteration}')
+    maxT = np.max(T_plot)
+    maxTx = 0
+    maxTy = 0
+    for i in range(Nx+2):
+        for j in range(Ny+2):
+            if T_plot[j,i] == maxT:
+                maxTx = x_axis[i]
+                maxTy = y_axis[j]
+    print(f'Max temperature: {maxT:.2f}ºC, occuring in:')
+    print(f'x = {maxTx} m; y = {maxTy} m')
+
+    plt.figure(figsize=(8,4))
+    Tmesh = plt.pcolormesh(x_axis, y_axis, T_plot)
+    colorbar = plt.colorbar(Tmesh)
+    colorbar.set_label('T [ºC]')
+
+    #Temperature gradient and heat flux:
+    dT_dy, dT_dx = np.gradient(T_plot, y_axis, x_axis)
+    qx = -k*dT_dx
+    qy = -k*dT_dy
+
+    X, Y = np.meshgrid(x_axis, y_axis)
+    plt.quiver(X, Y, qx, qy, color='w')
+
+    plt.title(f'Distribuição de temperaturas e fluxo de calor na placa')
+    plt.xlabel('x [m]')
+    plt.ylabel('y [m]')
+    plt.show()
