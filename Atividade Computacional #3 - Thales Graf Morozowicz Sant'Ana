@@ -1,0 +1,227 @@
+#PMT07 - TRANSFERÊNCIA DE CALOR E MECÂNICA DOS FLUIDOS COMPUTACIONAL
+#Thales Graf Morozowicz Sant'Ana
+#Atividade Computacional #3 - 18/12/2026
+
+#Escoamento 1D em um bocal convergente
+#Regime permanente, fluido incompressível e invíscido (D = 0)
+#p1 = 28; p3 = 0; rho = 1; A_A = 3; A_B = 1
+#Chutes iniciais: rho*u*A = 5 => u_A = 5/3, u_B = 5, p2 = 25
+#Resolver utilizando os algoritmos SIMPLE, SIMPLEC e SIMPLER
+
+import numpy as np
+import matplotlib.pyplot as plt
+
+#First parameters:
+rho = 1.0 #[-]
+AA = 3.0 #[-]
+AB = 1.0 #[-]
+p1 = 28.0 #[-]
+p3 = 0.0  #[-]
+
+max_error = 1e-6
+max_iterations = 200
+
+"""
+programa principal
+"""
+casos = [
+    ('SIMPLE',  0.5, 0.8),
+    ('SIMPLEC', 0.5, 1.0),
+    ('SIMPLER', 0.7, 1.0)
+]
+
+resultados = {}
+
+#Loop for different algorithms:
+for c in range(len(casos)):
+    """
+    subrotina para a definicao do algoritmo e fatores de sub-relaxacao
+    """
+    metodo  = casos[c][0]
+    alpha   = casos[c][1]
+    alphap = casos[c][2]
+
+    """
+    subrotina para as condicoes iniciais
+    """
+    uA = 5.0 / 3.0
+    uB = 5.0
+    p2  = 25.0
+
+    hist_iter = []
+    hist_b    = []
+    hist_p2   = []
+    hist_uA   = []
+    hist_uB   = []
+
+    error = 1.0
+    iteration = 0
+
+    print()
+    print(f'Método: {metodo} (alpha = {alpha}, alpha_p = {alphap})')
+    print(f'{"Iteração":>8s} | {"b":>12s} | {"p2":>10s} | {"u_A":>10s} | {"u_B":>10s}')
+
+    #Loop for iterations:
+    while error > max_error and iteration < max_iterations:
+        iteration = iteration + 1
+
+        """
+        subrotina para os coeficientes internos (dA e dB)
+        """
+        mponto = rho * uA * AA
+        dA = (alpha * AA) / mponto
+        if metodo == 'SIMPLEC':
+            dB = (AB / mponto) * (alpha / (1.0 - alpha))
+        else:
+            dB = (alpha * AB) / mponto
+
+        """
+        subrotina para o calculo direto da pressao (apenas SIMPLER)
+        """
+        if metodo == 'SIMPLER':
+            pseudouA = (1.0 - alpha) * uA
+            pseudouB = (1.0 - alpha) * uB + alpha * uA
+            a2p = rho * (AA * dA + AB * dB)
+            bp = rho * (pseudouA * AA - pseudouB * AB)
+            p2 = (bp + rho * AA * dA * p1 + rho * AB * dB * p3) / a2p
+
+        """
+        subrotina para as equacoes de momentum (velocidades uA* e uB*)
+        """
+        uAest = (1.0 - alpha) * uA + (alpha / mponto) * (p1 - p2) * AA
+        uBest = (1.0 - alpha) * uB + (alpha / mponto) * (p2 - p3) * AB + alpha * uAest
+
+        """
+        subrotina para a equacao de correcao de pressao (p2')
+        """
+        b = (rho * uAest * AA) - (rho * uBest * AB)
+        a2 = rho * (AA * dA + AB * dB)
+        p2l = b / a2
+
+        """
+        subrotina para a correcao das velocidades e atualizacao da pressao
+        """
+        uA = uAest - dA * p2l
+        uB = uBest + dB * p2l
+
+        if metodo == 'SIMPLE' or metodo == 'SIMPLEC':
+            p2 = p2 + alphap * p2l
+
+        error = abs(b)
+
+        hist_iter.append(iteration)
+        hist_b.append(error)
+        hist_p2.append(p2)
+        hist_uA.append(uA)
+        hist_uB.append(uB)
+
+        print(f'{iteration:8d} | {error:12.2e} | {p2:10.3f} | {uA:10.3f} | {uB:10.3f}')
+
+    """
+    subrotina para o armazenamento de resultados
+    """
+    resultados[metodo] = {
+        'Iteração': hist_iter,
+        'b': hist_b,
+        'p2': hist_p2,
+        'uA': hist_uA,
+        'uB': hist_uB
+    }
+
+"""
+subrotina para a impressao de graficos
+"""
+plt.figure(figsize=(8, 4.5))
+plt.semilogy(resultados['SIMPLE']['Iteração'],  resultados['SIMPLE']['b'],  'o-', label='SIMPLE (alpha=0,5; alpha_p=0,8)')
+plt.semilogy(resultados['SIMPLEC']['Iteração'], resultados['SIMPLEC']['b'], 's-', label='SIMPLEC (alpha=0,5; alpha_p=1,0)')
+plt.semilogy(resultados['SIMPLER']['Iteração'], resultados['SIMPLER']['b'], '^-', label='SIMPLER (alpha=0,7)')
+plt.title('Convergência do resíduo de massa |b| por iteração')
+plt.xlabel('Iteração')
+plt.ylabel('Resíduo de massa |b|')
+plt.grid(True, which='both', linestyle='--', alpha=0.5)
+plt.legend()
+plt.tight_layout()
+plt.show()
+
+plt.figure(figsize=(8, 4.5))
+plt.plot(resultados['SIMPLE']['Iteração'],  resultados['SIMPLE']['p2'],  'o-', label='SIMPLE (alpha=0,5; alpha_p=0,8)')
+plt.plot(resultados['SIMPLEC']['Iteração'], resultados['SIMPLEC']['p2'], 's-', label='SIMPLEC (alpha=0,5; alpha_p=1,0)')
+plt.plot(resultados['SIMPLER']['Iteração'], resultados['SIMPLER']['p2'], '^-', label='SIMPLER (alpha=0,7)')
+plt.axhline(24.0, color='k', linestyle=':', label='Solução analítica (p2 = 24)')
+plt.title('Evolução da pressão p2 por iteração')
+plt.xlabel('Iteração')
+plt.ylabel('Pressão p2')
+plt.grid(True, linestyle='--', alpha=0.5)
+plt.legend()
+plt.tight_layout()
+plt.show()
+
+# Função auxiliar para testar diferentes valores de alpha e alpha_p
+def rodar_teste(metodo, alpha, alphap):
+    uA, uB, p2 = 5.0 / 3.0, 5.0, 25.0
+    hist_iter, hist_b = [], []
+    error, it = 1.0, 0
+    while error > max_error and it < max_iterations:
+        it += 1
+        mponto = rho * uA * AA
+        dA = (alpha * AA) / mponto
+        dB = (AB / mponto) * (alpha / (1.0 - alpha)) if metodo == 'SIMPLEC' else (alpha * AB) / mponto
+
+        if metodo == 'SIMPLER':
+            pseudouA = (1.0 - alpha) * uA
+            pseudouB = (1.0 - alpha) * uB + alpha * uA
+            a2p = rho * (AA * dA + AB * dB)
+            bp = rho * (pseudouA * AA - pseudouB * AB)
+            p2 = (bp + rho * AA * dA * p1 + rho * AB * dB * p3) / a2p
+
+        uAest = (1.0 - alpha) * uA + (alpha / mponto) * (p1 - p2) * AA
+        uBest = (1.0 - alpha) * uB + (alpha / mponto) * (p2 - p3) * AB + alpha * uAest
+
+        b = (rho * uAest * AA) - (rho * uBest * AB)
+        a2 = rho * (AA * dA + AB * dB)
+        p2l = b / a2
+
+        uA = uAest - dA * p2l
+        uB = uBest + dB * p2l
+        if metodo in ('SIMPLE', 'SIMPLEC'):
+            p2 = p2 + alphap * p2l
+
+        error = abs(b)
+        hist_iter.append(it)
+        hist_b.append(error)
+    return hist_iter, hist_b
+
+fig, axs = plt.subplots(3, 1, figsize=(6, 10), sharex=True)
+
+# 1. SIMPLE
+for a, ap in [(0.3, 0.5), (0.5, 0.8), (0.7, 0.8), (0.8, 0.8)]:
+    iters, res = rodar_teste('SIMPLE', a, ap)
+    axs[0].semilogy(iters, res, 'o-', markersize=3, label=f'alpha={a}; alpha_p={ap}')
+axs[0].set_title('SIMPLE')
+axs[0].set_xlabel('Iteração')
+axs[0].set_ylabel('Resíduo de massa |b|')
+axs[0].grid(True, which='both', linestyle='--', alpha=0.5)
+axs[0].legend(fontsize=8)
+
+# 2. SIMPLEC (alpha_p = 1.0)
+for a in [0.3, 0.5, 0.7, 0.8]:
+    iters, res = rodar_teste('SIMPLEC', a, 1.0)
+    axs[1].semilogy(iters, res, 's-', markersize=3, label=f'alpha={a}; alpha_p=1.0')
+axs[1].set_title('SIMPLEC')
+axs[1].set_xlabel('Iteração')
+axs[1].grid(True, which='both', linestyle='--', alpha=0.5)
+axs[1].legend(fontsize=8)
+
+# 3. SIMPLER (alpha_p não tem efeito)
+for a in [0.3, 0.5, 0.7, 0.9]:
+    iters, res = rodar_teste('SIMPLER', a, 1.0)
+    axs[2].semilogy(iters, res, '^-', markersize=3, label=f'alpha={a}')
+axs[2].set_title('SIMPLER')
+axs[2].set_xlabel('Iteração')
+axs[2].grid(True, which='both', linestyle='--', alpha=0.5)
+axs[2].legend(fontsize=8)
+
+fig.suptitle('Efeito dos coeficientes de sub-relaxação na convergência')
+plt.tight_layout()
+plt.savefig('figura_4_3.png', dpi=300, bbox_inches='tight')  # <- salva direto na mesma pasta do código
+plt.show()
